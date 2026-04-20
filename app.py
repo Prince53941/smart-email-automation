@@ -1,82 +1,73 @@
 import streamlit as st
 import pandas as pd
 import smtplib
-import time
 from email.mime.text import MIMEText
+import time
 
-st.set_page_config(page_title="Interactive Email Sender", layout="wide")
+st.title("📧 Smart Email Sender")
 
-st.title("📧 Interactive Email Automation Tool")
+# ---------- INPUT ----------
+sender_email = st.text_input("Your Email")
 
-# ---------- USER INPUT ----------
-email_user = st.text_input("Your Email")
-email_pass = st.text_input("App Password", type="password")
-
-subject = st.text_input("Email Subject")
-
-template = st.text_area(
-    "Email Template (use {name})",
-    "Hello {name},\n\nI hope you're doing well.\n\nRegards,\nYour Name"
+sender_password = st.text_input(
+    "App Password (for Gmail)",
+    type="password"
 )
 
-uploaded_file = st.file_uploader("Upload CSV (name, email)", type=["csv"])
+subject = st.text_input("Subject")
 
-# ---------- LOAD DATA ----------
-if uploaded_file:
-    df = pd.read_csv(uploaded_file)
-    st.subheader("📋 Uploaded Data")
+message_template = st.text_area(
+    "Message (use {name})",
+    "Hello {name},\n\nI hope you're doing well.\n\nRegards"
+)
+
+file = st.file_uploader("Upload CSV (name, email)", type=["csv"])
+
+# ---------- LOAD ----------
+if file:
+    df = pd.read_csv(file)
+    df.columns = df.columns.str.lower().str.strip()
+
+    if "name" not in df.columns or "email" not in df.columns:
+        st.error("CSV must contain 'name' and 'email'")
+        st.stop()
+
     st.dataframe(df)
 
-    # Select recipients
-    selected_rows = st.multiselect(
-        "Select recipients to send email",
-        df.index,
-        format_func=lambda x: f"{df.loc[x, 'name']} ({df.loc[x, 'email']})"
-    )
-
-    # ---------- PREVIEW ----------
-    st.subheader("👀 Email Preview")
-
-    if selected_rows:
-        preview_index = selected_rows[0]
-        name = df.loc[preview_index, "name"]
-
-        preview_message = template.replace("{name}", name)
-
-        st.text_area("Preview Message", preview_message, height=200)
+    # Preview first person
+    st.subheader("Preview")
+    preview_msg = message_template.replace("{name}", df.iloc[0]["name"])
+    st.text_area("Preview Message", preview_msg, height=200)
 
 # ---------- SEND ----------
-if st.button("🚀 Send Emails"):
-    if not uploaded_file:
+if st.button("Send Emails"):
+    if not file:
         st.warning("Upload CSV first")
-    elif not selected_rows:
-        st.warning("Select at least one recipient")
     else:
         try:
             server = smtplib.SMTP("smtp.gmail.com", 587)
             server.starttls()
-            server.login(email_user, email_pass)
+            server.login(sender_email, sender_password)
 
             progress = st.progress(0)
-            status_text = st.empty()
 
-            for i, idx in enumerate(selected_rows):
-                name = df.loc[idx, "name"]
-                to_email = df.loc[idx, "email"]
+            for i, row in df.iterrows():
+                name = row["name"]
+                to_email = row["email"]
 
-                message = template.replace("{name}", name)
+                msg_text = message_template.replace("{name}", name)
 
-                msg = MIMEText(message)
+                msg = MIMEText(msg_text)
                 msg["Subject"] = subject
-                msg["From"] = email_user
+                msg["From"] = sender_email
                 msg["To"] = to_email
 
-                server.sendmail(email_user, to_email, msg.as_string())
+                server.sendmail(sender_email, to_email, msg.as_string())
 
-                status_text.write(f"✅ Sent to {name}")
-                progress.progress((i + 1) / len(selected_rows))
+                progress.progress((i + 1) / len(df))
+                st.write(f"✅ Sent to {name}")
 
-                time.sleep(1)  # avoid spam blocking
+                time.sleep(1)
 
             server.quit()
             st.success("🎉 All emails sent!")
